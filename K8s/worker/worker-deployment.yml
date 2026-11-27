@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: payops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: payops-commerce:1.0
+          imagePullPolicy: IfNotPresent
+          args: ["node", "scripts/worker.mjs"]
+          envFrom:
+            - secretRef:
+                name: payops-secrets
+          env:
+            - name: WORKER_APP_URL
+              value: http://commerce:3000
