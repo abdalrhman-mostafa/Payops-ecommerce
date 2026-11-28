@@ -13,6 +13,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
   identity-db:
     image: postgres:16-alpine
     environment:
@@ -26,7 +27,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
   identity:
+    image: abdalrhman1/ecommerce-identity:${IMAGE_TAG:-latest}
     build: ./services/identity
     environment:
       DATABASE_URL: postgresql://identity:${IDENTITY_DB_PASSWORD}@identity-db:5432/identity
@@ -39,6 +42,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+
   gateway-db:
     image: postgres:16-alpine
     environment:
@@ -52,16 +56,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
   gateway:
+    image: abdalrhman1/ecommerce-gateway:${IMAGE_TAG:-latest}
     build: ./services/gateway
     environment:
       DATABASE_URL: postgresql://gateway:${GATEWAY_DB_PASSWORD}@gateway-db:5432/gateway
       GATEWAY_TEST_KEY: ${GATEWAY_TEST_KEY:?Run setup-local.ps1 first}
       GATEWAY_WEBHOOK_TARGET: http://web:3000/api/webhooks/payops
       GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:?Run setup-local.ps1 first}
-    # Browser-facing: the hosted card page. Commerce reaches it as http://gateway:3000 on the backend network.
-    ports: ["127.0.0.1:3010:3000"]
-    networks: [backend, gateway-data]
+      PAYOPS_BACKEND_URL: ${PAYOPS_BACKEND_URL:-http://payops-backend:3000}
+    ports: ["${BIND_ADDR:-0.0.0.0}:3010:3000"]
+    networks: [backend, gateway-data, payops-shared]
     depends_on:
       gateway-db: {condition: service_healthy}
     healthcheck:
@@ -69,7 +75,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+
   commerce:
+    image: abdalrhman1/ecommerce-commerce:${IMAGE_TAG:-latest}
     build: ./services/commerce
     environment:
       DATABASE_URL: postgresql://commerce:${COMMERCE_DB_PASSWORD}@commerce-db:5432/commerce
@@ -85,11 +93,12 @@ services:
       GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:3010}
       GATEWAY_API_KEY: ${GATEWAY_API_KEY:-${GATEWAY_TEST_KEY:?Run setup-local.ps1 first}}
       GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:?Run setup-local.ps1 first}
+      PAYOPS_BACKEND_URL: ${PAYOPS_BACKEND_URL:-http://payops-backend:3000}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_REPLACE_ME}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_REPLACE_ME}
       OTEL_SERVICE_NAME: payops-commerce
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-    networks: [backend, commerce-data]
+    networks: [backend, commerce-data, payops-shared]
     depends_on:
       commerce-db: {condition: service_healthy}
       gateway: {condition: service_healthy}
@@ -98,9 +107,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+
   web:
+    image: abdalrhman1/ecommerce-web:${IMAGE_TAG:-latest}
     build: ./services/web
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["${BIND_ADDR:-0.0.0.0}:3000:3000"]
     environment:
       COMMERCE_URL: http://commerce:3000
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
@@ -114,7 +125,7 @@ services:
       PAYOPS_API_KEY: ${PAYOPS_API_KEY:-sk_test_GENERATE_LOCALLY}
       OTEL_SERVICE_NAME: payops-web
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-    networks: [backend]
+    networks: [backend, payops-shared]
     depends_on:
       commerce: {condition: service_healthy}
       identity: {condition: service_healthy}
@@ -123,7 +134,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+
   worker:
+    image: abdalrhman1/ecommerce-commerce:${IMAGE_TAG:-latest}
     build: ./services/commerce
     command: ["node", "scripts/worker.mjs"]
     environment:
@@ -133,11 +146,13 @@ services:
     networks: [backend]
     depends_on:
       commerce: {condition: service_healthy}
+
   prometheus:
     image: prom/prometheus:v3.0.1
     volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "promdata_v2:/prometheus"]
     ports: ["127.0.0.1:9090:9090"]
     networks: [backend]
+
   grafana:
     image: grafana/grafana:11.3.1
     environment:
@@ -146,11 +161,13 @@ services:
     volumes: ["./observability/grafana/provisioning:/etc/grafana/provisioning:ro", "./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro", "grafanadata_v2:/var/lib/grafana"]
     ports: ["127.0.0.1:3001:3000"]
     networks: [backend]
+
   tempo:
     image: grafana/tempo:2.6.1
     command: ["-config.file=/etc/tempo.yml"]
     volumes: ["./observability/tempo.yml:/etc/tempo.yml:ro", "tempodata_v2:/var/tempo"]
     networks: [backend]
+
 networks:
   backend:
   commerce-data:
@@ -159,6 +176,9 @@ networks:
     internal: true
   gateway-data:
     internal: true
+  payops-shared:
+    external: true
+
 volumes:
   gateway_data_v2:
   commerce_data_v2:
