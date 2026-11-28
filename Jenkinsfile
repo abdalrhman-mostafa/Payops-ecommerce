@@ -173,7 +173,7 @@ pipeline {
                 steps {
                     script {
                         try {
-                            withAWS(credentials: 'aws-cd-credentials', region: "${AWS_REGION}") {
+                            withAWS(credentials: 'aws-credentials-id', region: "${AWS_REGION}") {
                                 sh '''
                                     set -eu
                                     set +x
@@ -221,7 +221,7 @@ pipeline {
             steps {
                 script {
                     try {
-                        withAWS(credentials: 'aws-cd-credentials', region: "${AWS_REGION}") {
+                        withAWS(credentials: 'aws-credentials-id', region: "${AWS_REGION}") {
                             sh '''
                                 set -eu
                                 if ! command -v aws >/dev/null 2>&1 || ! aws sts get-caller-identity >/dev/null 2>&1; then
