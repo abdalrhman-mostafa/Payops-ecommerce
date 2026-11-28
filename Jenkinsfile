@@ -9,7 +9,7 @@ pipeline {
     parameters {
         booleanParam(
             name: 'DEPLOY_TO_AWS',
-            defaultValue: true,
+            defaultValue: false,
             description: 'Push tagged images to Amazon ECR and deploy to AWS ECS Fargate'
         )
     }
@@ -20,8 +20,8 @@ pipeline {
         DOCKERHUB_NAMESPACE = 'abdalrhman1'
         AWS_REGION = 'eu-north-1'
         ECR_REGISTRY = '950219439587.dkr.ecr.eu-north-1.amazonaws.com'
-        ECR_REPOSITORY = '950219439587.dkr.ecr.eu-north-1.amazonaws.com/ecommerce'
-        ECS_CLUSTER = 'ecommerce-cluster'
+        ECR_REPOSITORY = '950219439587.dkr.ecr.eu-north-1.amazonaws.com/payops'
+        ECS_CLUSTER = 'payops-cluster'
     }
 
     stages {
