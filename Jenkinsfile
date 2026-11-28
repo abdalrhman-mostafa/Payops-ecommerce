@@ -6,7 +6,7 @@ pipeline {
         timeout(time: 30, unit: 'MINUTES')
         timestamps()
     }
-
+    
     environment {
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
