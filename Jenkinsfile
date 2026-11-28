@@ -6,7 +6,13 @@ pipeline {
         timeout(time: 30, unit: 'MINUTES')
         timestamps()
     }
-    
+    parameters {
+        booleanParam(
+            name: 'DEPLOY_TO_AWS',
+            defaultValue: true,
+            description: 'Push tagged images to Amazon ECR and deploy to AWS ECS Fargate'
+        )
+    }
     environment {
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
