@@ -25,6 +25,7 @@ pipeline {
                     npm --version
                     curl --version
                     git --version
+                    command -v timeout
                     test -f package.json
                     test -f docker-compose.yml
                     test -f setup-local.mjs
@@ -48,19 +49,43 @@ pipeline {
             }
         }
 
-        stage('Gateway unit tests') {
+        stage('Install dependencies') {
             steps {
                 dir('services/gateway') {
-                    sh '''
-                        set -eu
-                        npm ci
-                        npm test
-                    '''
+                    sh 'npm ci'
                 }
             }
         }
 
-        stage('Build all images') {
+        stage('Unit tests') {
+            steps {
+                dir('services/gateway') {
+                    sh 'npm test'
+                }
+            }
+        }
+
+       
+        stage('SonarQube Analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarQubeScanner'
+                    withSonarQubeEnv('SonarQube') {
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
+
+        stage('Quality gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Build all the images') {
             steps {
                 sh 'docker compose build'
             }
@@ -72,21 +97,28 @@ pipeline {
             }
         }
 
+        stage('Integration tests') {
+            steps {
+                sh '''
+                    set -eu
+                    docker compose exec -T commerce sh -c \
+                        'TEST_APP_URL=http://web:3000 TEST_COMMERCE_URL=http://localhost:3000 node /app/scripts/compose-smoke.mjs'
+                '''
+            }
+        }
+
         stage('Smoke tests') {
             steps {
                 sh '''
                     set -eu
 
-                    curl --fail --retry 20 --retry-connrefused \
+                    curl --fail --retry 30 --retry-connrefused \
                         --retry-delay 2 --max-time 5 \
                         http://127.0.0.1:3000/health
 
-                    curl --fail --retry 20 --retry-connrefused \
+                    curl --fail --retry 30 --retry-connrefused \
                         --retry-delay 2 --max-time 5 \
                         http://127.0.0.1:3010/health
-
-                    docker compose exec -T commerce sh -c \
-                        'TEST_APP_URL=http://web:3000 TEST_COMMERCE_URL=http://localhost:3000 node /app/scripts/compose-smoke.mjs'
                 '''
             }
         }
@@ -99,18 +131,16 @@ pipeline {
                         set +x
                         echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
 
-                        # Compose builds <COMPOSE_PROJECT_NAME>-<service>:latest for identity, gateway, commerce, web
-                        # (worker reuses the commerce image with a different command)
                         for svc in identity gateway commerce web; do
                             LOCAL_IMG="${COMPOSE_PROJECT_NAME}-${svc}:latest"
-                            REMOTE_TAG="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
-                            REMOTE_LATEST="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:latest"
-                            docker tag "$LOCAL_IMG" "$REMOTE_TAG"
-                            docker tag "$LOCAL_IMG" "$REMOTE_LATEST"
+                            IMG="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
+                            LATEST="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:latest"
+                            docker tag "$LOCAL_IMG" "$IMG"
+                            docker tag "$LOCAL_IMG" "$LATEST"
 
-                            echo "Pushing ${REMOTE_TAG} and ${REMOTE_LATEST}..."
+                            echo "Pushing ${IMG} and ${LATEST}..."
                             for attempt in 1 2 3; do
-                                if docker push --quiet "$REMOTE_TAG" && docker push --quiet "$REMOTE_LATEST"; then
+                                if docker push --quiet "$IMG" && docker push --quiet "$LATEST"; then
                                     break
                                 fi
                                 if [ "$attempt" -eq 3 ]; then
@@ -125,18 +155,16 @@ pipeline {
                 }
             }
         }
-        }
-        post {
+    }
+
+    post {
         failure {
             sh 'docker compose logs --no-color --tail=200 || true'
         }
-        always {
+        cleanup {
             sh '''
                 docker compose down --volumes --remove-orphans || true
                 rm -f .env || true
-                for svc in identity gateway commerce web; do
-                    docker rmi "${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}" "${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:latest" 2>/dev/null || true
-                done
                 docker logout || true
                 docker image prune -f --filter "until=24h" || true
             '''
