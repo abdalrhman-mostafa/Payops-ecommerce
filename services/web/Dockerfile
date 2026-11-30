@@ -1,11 +1,14 @@
 FROM node:20-alpine AS builder
 RUN apk add --no-cache openssl
 WORKDIR /app
-COPY package*.json ./
+
+COPY services/web/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY . .
+
+COPY services/web/ ./
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
+
 FROM node:20-alpine
 RUN apk add --no-cache openssl && addgroup -S app && adduser -S app -G app
 WORKDIR /app
