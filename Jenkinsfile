@@ -253,7 +253,7 @@ pipeline {
         }
         cleanup {
             sh '''
-                docker compose down -v --remove-orphans || true
+                docker compose down --remove-orphans || true
                 rm -f .env || true
                 for svc in web commerce identity gateway worker; do
                     docker rmi \
@@ -262,7 +262,6 @@ pipeline {
                         "${ECR_REPOSITORY}:b2c-${svc}-${IMAGE_TAG}" 2>/dev/null || true
                 done
                 docker logout || true
-                docker image prune -f --filter "until=24h" || true
             '''
         }
     }
