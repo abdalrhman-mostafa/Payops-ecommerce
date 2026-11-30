@@ -113,6 +113,7 @@ services:
       IDENTITY_URL: http://identity:3200
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3004}
+      INTERNAL_APP_URL: http://127.0.0.1:3000
       APP_URL: ${APP_URL:-http://localhost:3004}
       ADMIN_TOKENS: ${ADMIN_TOKENS:-[]}
       SESSION_SECRET: ${SESSION_SECRET}

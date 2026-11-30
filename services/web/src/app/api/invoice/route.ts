@@ -19,7 +19,7 @@ class UpstreamError extends Error {
 // Fetch the order from the customer orders API, forwarding the caller's session,
 // so we can verify the order belongs to the logged-in customer.
 async function fetchOrder(request: Request, orderId: string): Promise<InvoiceOrder | null> {
-  const base = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
+  const base = process.env.INTERNAL_APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const cookie = request.headers.get("cookie");
   const auth = request.headers.get("authorization");
