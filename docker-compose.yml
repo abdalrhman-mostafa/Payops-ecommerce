@@ -57,7 +57,7 @@ services:
     environment:
       DATABASE_URL: postgresql://gateway:${GATEWAY_DB_PASSWORD}@gateway-db:5432/gateway
       GATEWAY_TEST_KEY: ${GATEWAY_TEST_KEY:?Run setup-local.ps1 first}
-      GATEWAY_WEBHOOK_TARGET: http://web:3000/api/webhooks/payops
+      GATEWAY_WEBHOOK_TARGET: http://commerce:3000/api/webhooks/payops
       GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:?Run setup-local.ps1 first}
     # Browser-facing: the hosted card page. Commerce reaches it as http://gateway:3000 on the backend network.
     ports: ["127.0.0.1:3010:3000"]
@@ -70,25 +70,29 @@ services:
       timeout: 5s
       retries: 20
   commerce:
-    build: ./services/commerce
+    build:
+      context: .
+      dockerfile: services/commerce/Dockerfile
     environment:
       DATABASE_URL: postgresql://commerce:${COMMERCE_DB_PASSWORD}@commerce-db:5432/commerce
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN:?Run setup-local.ps1 first}
       IDENTITY_URL: http://identity:3200
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN}
-      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3004}
+      APP_URL: ${APP_URL:-http://localhost:3004}
       ADMIN_TOKENS: ${ADMIN_TOKENS:-[]}
       SESSION_SECRET: ${SESSION_SECRET:?Run setup-local.ps1 first}
       MAINTENANCE_TOKEN: ${MAINTENANCE_TOKEN:?Run setup-local.ps1 first}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      GATEWAY_URL: ${GATEWAY_URL:-http://gateway:3000}
-      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:3010}
-      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-${GATEWAY_TEST_KEY:?Run setup-local.ps1 first}}
+      GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:3000}
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:8083}
+      GATEWAY_API_KEY: ${PAYOPS_API_KEY:?Set PAYOPS_API_KEY in .env}
       GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:?Run setup-local.ps1 first}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_REPLACE_ME}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_REPLACE_ME}
       OTEL_SERVICE_NAME: payops-commerce
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [backend, commerce-data]
     depends_on:
       commerce-db: {condition: service_healthy}
@@ -99,14 +103,17 @@ services:
       timeout: 5s
       retries: 30
   web:
-    build: ./services/web
-    ports: ["127.0.0.1:3000:3000"]
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
+    ports: ["127.0.0.1:3004:3000"]
     environment:
       COMMERCE_URL: http://commerce:3000
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
       IDENTITY_URL: http://identity:3200
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN}
-      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3004}
+      APP_URL: ${APP_URL:-http://localhost:3004}
       ADMIN_TOKENS: ${ADMIN_TOKENS:-[]}
       SESSION_SECRET: ${SESSION_SECRET}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -124,7 +131,9 @@ services:
       timeout: 5s
       retries: 20
   worker:
-    build: ./services/commerce
+    build:
+      context: .
+      dockerfile: services/commerce/Dockerfile
     command: ["node", "scripts/worker.mjs"]
     environment:
       WORKER_APP_URL: http://commerce:3000
@@ -144,7 +153,7 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run setup-local.ps1 first}
     volumes: ["./observability/grafana/provisioning:/etc/grafana/provisioning:ro", "./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro", "grafanadata_v2:/var/lib/grafana"]
-    ports: ["127.0.0.1:3001:3000"]
+    ports: ["127.0.0.1:3003:3000"]
     networks: [backend]
   tempo:
     image: grafana/tempo:2.6.1
