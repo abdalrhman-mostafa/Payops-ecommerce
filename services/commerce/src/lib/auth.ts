@@ -47,6 +47,6 @@ export function internalAuth(req: Request) {
 }
 export function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
-  const expected = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").origin;
+  const expected = new URL(process.env.APP_URL ?? "http://localhost:3000").origin;
   if (origin && origin !== expected) throw new ApiError(403, "Cross-origin request rejected");
 }

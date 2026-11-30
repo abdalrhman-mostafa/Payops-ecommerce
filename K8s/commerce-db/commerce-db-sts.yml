@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: commerce-db
-  namespace: payops
+  namespace: ecommerce
 spec:
   serviceName: commerce-db
   replicas: 1

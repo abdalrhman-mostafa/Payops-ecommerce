@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: web
-  namespace: payops
+  namespace: ecommerce
 spec:
   replicas: 1
   selector:
@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: web
-          image: payops-web:1.0
+          image: abdalrhman1/ecommerce-web:13
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
