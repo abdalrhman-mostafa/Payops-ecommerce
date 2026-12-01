@@ -7,6 +7,8 @@ pipeline {
         timestamps()
     }
     environment {
+        GATEWAY_URL = 'http://gateway:3000'
+        GATEWAY_PUBLIC_URL = 'http://localhost:3010'
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
         COMPOSE_PROJECT_NAME = "ecommerce-${BUILD_NUMBER}"
