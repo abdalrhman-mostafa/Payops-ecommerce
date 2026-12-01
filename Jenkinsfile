@@ -6,13 +6,6 @@ pipeline {
         timeout(time: 30, unit: 'MINUTES')
         timestamps()
     }
-    parameters {
-        booleanParam(
-            name: 'DEPLOY_TO_AWS',
-            defaultValue: false,
-            description: 'Push tagged images to Amazon ECR and deploy to AWS ECS Fargate'
-        )
-    }
     environment {
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
@@ -111,8 +104,12 @@ pipeline {
             steps {
                 sh '''
                     set -eu
+
                     docker compose exec -T commerce sh -c \
-                        'TEST_APP_URL=http://web:3000 TEST_COMMERCE_URL=http://localhost:3000 node /app/scripts/compose-smoke.mjs'
+                        'TEST_APP_URL=http://web:3000 \
+                        TEST_COMMERCE_URL=http://commerce:3000 \
+                        COMMERCE_SERVICE_TOKEN="$COMMERCE_SERVICE_TOKEN" \
+                        node /app/scripts/compose-smoke.mjs'
                 '''
             }
         }
@@ -124,7 +121,7 @@ pipeline {
 
                     curl --fail --retry 30 --retry-connrefused \
                         --retry-delay 2 --max-time 5 \
-                        http://127.0.0.1:3000/health
+                        http://127.0.0.1:3004/health
 
                     curl --fail --retry 30 --retry-connrefused \
                         --retry-delay 2 --max-time 5 \
