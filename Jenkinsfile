@@ -44,6 +44,7 @@ pipeline {
                     set -eu
                     rm -f .env
                     node setup-local.mjs
+                    node -e 'const fs=require("fs"); const p=".env"; const text=fs.readFileSync(p,"utf8"); const key=text.match(/^GATEWAY_TEST_KEY=(.*)$/m)?.[1]; if(!key) throw Error("GATEWAY_TEST_KEY missing"); if(!/^PAYOPS_API_KEY=/m.test(text)) throw Error("PAYOPS_API_KEY missing"); fs.writeFileSync(p,text.replace(/^PAYOPS_API_KEY=.*$/m,`PAYOPS_API_KEY=${key}`),{mode:0o600});'
                 '''
             }
         }
