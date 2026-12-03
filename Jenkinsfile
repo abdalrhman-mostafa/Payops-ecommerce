@@ -2,6 +2,7 @@ pipeline {
     agent any
 
     options {
+        skipDefaultCheckout(true)
         disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
         timestamps()
@@ -12,14 +13,39 @@ pipeline {
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
         COMPOSE_PROJECT_NAME = "ecommerce-${BUILD_NUMBER}"
-        DOCKERHUB_NAMESPACE = 'abdalrhman1'
         AWS_REGION = 'eu-north-1'
-        ECR_REGISTRY = '950219439587.dkr.ecr.eu-north-1.amazonaws.com'
-        ECR_REPOSITORY = '950219439587.dkr.ecr.eu-north-1.amazonaws.com/payops'
-        ECS_CLUSTER = 'payops-cluster'
+        ECR_REGISTRY = '341147942717.dkr.ecr.eu-north-1.amazonaws.com'
+        GITOPS_REPO   = 'abdalrhman-mostafa/payops-gitops'
+        GITOPS_BRANCH = "main"
+        GITOPS_PATH   = "apps/ecommerce/overlays/prod"
     }
 
     stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Initialize build metadata') {
+            steps {
+                script {
+                    def shortCommit = sh(
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${shortCommit}"
+                    env.COMPOSE_PROJECT_NAME = "ecommerce-${env.BUILD_NUMBER}-${shortCommit}"
+
+                    echo "Build number: ${env.BUILD_NUMBER}"
+                    echo "Commit: ${shortCommit}"
+                    echo "Compose project: ${env.COMPOSE_PROJECT_NAME}"
+                    echo "Image tag: ${env.IMAGE_TAG}"
+                }
+            }
+        }
+
         stage('Build environment setup') {
             steps {
                 sh '''
@@ -37,7 +63,6 @@ pipeline {
                 '''
             }
         }
-
         stage('Generate local env') {
             steps {
                 sh '''
@@ -133,118 +158,98 @@ pipeline {
             }
         }
 
-        stage('Push images to Docker Hub') {
+        stage('Push EKS images to ECR') {
+            when { branch 'master' }
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+                withAWS(credentials: 'aws-cred-eks-id', region: "${AWS_REGION}") {
                     sh '''
                         set -eu
-                        set +x
-                        echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
+                        ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+                        if [ "$ACCOUNT_ID" != "341147942717" ]; then
+                            echo "AWS credentials resolve to account $ACCOUNT_ID, expected 341147942717."
+                            exit 1
+                        fi
 
-                        for svc in identity gateway commerce web worker; do
-                            LOCAL_IMG="${COMPOSE_PROJECT_NAME}-${svc}:latest"
-                            IMG="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
-                            LATEST="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:latest"
-                            docker tag "$LOCAL_IMG" "$IMG"
-                            docker tag "$LOCAL_IMG" "$LATEST"
+                        aws ecr get-login-password --region "$AWS_REGION" | \
+                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
 
-                            echo "Pushing ${IMG} and ${LATEST}..."
-                            for attempt in 1 2 3; do
-                                if docker push --quiet "$IMG" && docker push --quiet "$LATEST"; then
-                                    break
-                                fi
-                                if [ "$attempt" -eq 3 ]; then
-                                    echo "Failed to push ecommerce-${svc} after 3 attempts"
-                                    exit 1
-                                fi
-                                echo "Retrying push for ecommerce-${svc} in 5s (attempt ${attempt}/3)..."
-                                sleep 5
-                            done
+                        for svc in commerce identity web worker; do
+                            SOURCE="${COMPOSE_PROJECT_NAME}-${svc}:latest"
+                            TARGET="${ECR_REGISTRY}/ecommerce-${svc}:${IMAGE_TAG}"
+                            docker tag "$SOURCE" "$TARGET"
+                            docker push "$TARGET"
                         done
+
+                        docker logout "$ECR_REGISTRY"
                     '''
                 }
             }
         }
-        
-        stage('Push Tagged Images to Amazon ECR') {
-                when {
-                    expression { return params.DEPLOY_TO_AWS == true }
-                }
-                steps {
-                    script {
-                        try {
-                            withAWS(credentials: 'aws-credentials-id', region: "${AWS_REGION}") {
-                                sh '''
-                                    set -eu
-                                    set +x
-                                    if ! command -v aws >/dev/null 2>&1 || ! aws sts get-caller-identity >/dev/null 2>&1; then
-                                        echo "AWS CLI or credentials not configured; skipping Amazon ECR push."
-                                        exit 0
-                                    fi
 
-                                    aws ecr get-login-password --region "${AWS_REGION}" | \
-                                        docker login --username AWS --password-stdin "${ECR_REGISTRY}"
-
-                                    for svc in web commerce identity gateway worker; do
-                                        SRC="${COMPOSE_PROJECT_NAME}-${svc}:latest"
-                                        DST="${ECR_REPOSITORY}:b2c-${svc}"
-                                        DST_BUILD="${ECR_REPOSITORY}:b2c-${svc}-${IMAGE_TAG}"
-                                        docker tag "$SRC" "$DST"
-                                        docker tag "$SRC" "$DST_BUILD"
-
-                                        echo "Pushing ${DST} and ${DST_BUILD}..."
-                                        for attempt in 1 2 3; do
-                                            if docker push --quiet "$DST" && docker push --quiet "$DST_BUILD"; then
-                                                break
-                                            fi
-                                            if [ "$attempt" -eq 3 ]; then
-                                                echo "Failed to push ${DST} after 3 attempts"
-                                                exit 1
-                                            fi
-                                            echo "Retrying push for ${DST} in 5s (attempt ${attempt}/3)..."
-                                            sleep 5
-                                        done
-                                    done
-                                '''
-                            }
-                        } catch (Exception e) {
-                            echo "AWS credentials or plugin unavailable (${e.message}); skipping Amazon ECR push."
-                        }
-                    }
-                }
-            }
-
-        stage('Deploy to AWS ECS Fargate') {
-            when {
-                expression { return params.DEPLOY_TO_AWS == true }
-            }
+        stage('Open GitOps deployment PR') {
+            when { branch 'master' }
             steps {
-                script {
-                    try {
-                        withAWS(credentials: 'aws-credentials-id', region: "${AWS_REGION}") {
-                            sh '''
-                                set -eu
-                                if ! command -v aws >/dev/null 2>&1 || ! aws sts get-caller-identity >/dev/null 2>&1; then
-                                    echo "AWS CLI or credentials not configured; skipping AWS ECS Fargate deploy."
-                                    exit 0
-                                fi
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-token',
+                    usernameVariable: 'GH_USER',
+                    passwordVariable: 'GH_TOKEN'
+                )]) {
+                    sh '''
+                        set -eu
+                        set +x
+                        command -v gh
+                        export GH_TOKEN
+                        gh auth setup-git --hostname github.com
 
-                                for svc in b2c-web b2c-commerce b2c-identity b2c-gateway b2c-worker; do
-                                    echo "Triggering rolling ECS deployment for ${svc}..."
-                                    aws ecs update-service \
-                                        --cluster "${ECS_CLUSTER}" \
-                                        --service "$svc" \
-                                        --force-new-deployment \
-                                        --region "${AWS_REGION}" || true
-                                done
-                            '''
-                        }
-                    } catch (Exception e) {
-                        echo "AWS credentials or plugin unavailable (${e.message}); skipping AWS ECS Fargate deploy."
-                    }
+                        TMP_DIR="$(mktemp -d)"
+                        trap 'rm -rf "$TMP_DIR"' EXIT
+                        gh repo clone "$GITOPS_REPO" "$TMP_DIR/gitops"
+
+                        cd "$TMP_DIR/gitops"
+                        BRANCH="ci/ecommerce-${IMAGE_TAG}"
+                        FILE="${GITOPS_PATH}/kustomization.yaml"
+
+                        if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+                            git fetch origin "$BRANCH:refs/remotes/origin/$BRANCH"
+                            git checkout -B "$BRANCH" "origin/$BRANCH"
+                        else
+                            git checkout -b "$BRANCH"
+                        fi
+
+                        for svc in commerce identity web worker; do
+                            sed -i "/ecommerce-${svc}/,/newTag:/ s/newTag:.*/newTag: \\"${IMAGE_TAG}\\"/" "$FILE"
+                            if ! sed -n "/ecommerce-${svc}/,/newTag:/p" "$FILE" | grep -Fq "newTag: \\"${IMAGE_TAG}\\""; then
+                                echo "Failed to update ecommerce-${svc} image tag in $FILE."
+                                exit 1
+                            fi
+                        done
+
+                        git diff --check
+                        if ! git diff --quiet -- "$FILE"; then
+                            git config user.name "jenkins-ci"
+                            git config user.email "jenkins-ci@users.noreply.github.com"
+                            git add "$FILE"
+                            git commit -m "Deploy Ecommerce build ${IMAGE_TAG}"
+                            git push --set-upstream origin "$BRANCH"
+                        elif ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+                            echo "GitOps already uses image tag ${IMAGE_TAG}; no PR is needed."
+                            exit 0
+                        fi
+
+                        if gh pr view "$BRANCH" --repo "$GITOPS_REPO" >/dev/null 2>&1; then
+                            echo "GitOps PR already exists for ${IMAGE_TAG}."
+                        else
+                            gh pr create \
+                                --repo "$GITOPS_REPO" \
+                                --base "$GITOPS_BRANCH" \
+                                --head "$BRANCH" \
+                                --title "Deploy Ecommerce build ${IMAGE_TAG}" \
+                                --body "Updates Ecommerce production images to build ${IMAGE_TAG}."
+                        fi
+                    '''
                 }
             }
-        }  
+        }
     }
 
     post {
@@ -253,15 +258,15 @@ pipeline {
         }
         cleanup {
             sh '''
-                docker compose down --remove-orphans || true
+                docker compose down --volumes --remove-orphans || true
                 rm -f .env || true
-                for svc in web commerce identity gateway worker; do
-                    docker rmi \
-                        "${COMPOSE_PROJECT_NAME}-${svc}:latest" \
-                        "${ECR_REPOSITORY}:b2c-${svc}" \
-                        "${ECR_REPOSITORY}:b2c-${svc}-${IMAGE_TAG}" 2>/dev/null || true
+                for svc in web commerce identity worker gateway; do
+                    docker rmi "${COMPOSE_PROJECT_NAME}-${svc}:latest" 2>/dev/null || true
                 done
-                docker logout || true
+                for svc in web commerce identity worker; do
+                    docker rmi "${ECR_REGISTRY}/ecommerce-${svc}:${IMAGE_TAG}" 2>/dev/null || true
+                done
+                docker logout "$ECR_REGISTRY" || true
             '''
         }
     }
