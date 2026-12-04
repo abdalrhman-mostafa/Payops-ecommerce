@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { createIdempotencyKey } from "@/lib/idempotency";
 
 export function BuyButton({
   productId,
@@ -14,10 +15,10 @@ export function BuyButton({
   const [error, setError] = useState<string | null>(null);
 
   async function buy() {
-    key.current ??= crypto.randomUUID();
     setLoading(true);
     setError(null);
     try {
+      key.current ??= createIdempotencyKey();
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key.current },

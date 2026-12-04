@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { StoreProduct } from '@/lib/demo';
 import { formatMoney } from '@/lib/money';
 import { ProductArt } from './ProductArt';
+import { createIdempotencyKey } from '@/lib/idempotency';
 
 type Line = { product: StoreProduct; quantity: number };
 type Address = { name: string; phone: string; street: string; city: string; country: string };
@@ -127,9 +128,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   async function checkout() {
     setBusy(true); setMessage('');
     const body = uncertain && attempt.current ? attempt.current.body : JSON.stringify({ items, coupon: applied, address });
-    if (!attempt.current || attempt.current.body !== body) attempt.current = { key: crypto.randomUUID(), body };
-    sessionStorage.setItem('payops-checkout-attempt', JSON.stringify(attempt.current));
     try {
+      if (!attempt.current || attempt.current.body !== body) attempt.current = { key: createIdempotencyKey(), body };
+      sessionStorage.setItem('payops-checkout-attempt', JSON.stringify(attempt.current));
       if (!uncertain) { const sync = await fetch('/api/customer/cart', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) }); if (!sync.ok) throw Error('Input: ' + (await sync.json()).error); }
       const r = await fetch('/api/marketplace/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.current.key }, body }); const d = await r.json();
       if (!r.ok) { if (r.status >= 500 || r.status === 409) setUncertain(true); throw Error((r.status < 500 && r.status !== 409 ? 'Input: ' : '') + d.error); }
