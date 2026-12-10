@@ -86,6 +86,12 @@ pipeline {
                 dir('services/gateway') {
                     sh 'npm ci'
                 }
+                dir('services/web') {
+                    sh 'npm ci'
+                }
+                dir('services/commerce') {
+                    sh 'npm ci'
+                }
             }
         }
 
@@ -95,11 +101,29 @@ pipeline {
                     sh '''
                         set -eu
                         npm run test:coverage
-
                         sed -i 's|^SF:src/|SF:services/gateway/src/|' coverage/lcov.info
-
                         test -s coverage/lcov.info
-                        grep '^SF:services/gateway/src/' coverage/lcov.info
+                        grep -q '^SF:services/gateway/src/' coverage/lcov.info
+                    '''
+                }
+
+                dir('services/web') {
+                    sh '''
+                        set -eu
+                        npm run test:coverage
+                        sed -i 's|^SF:src/|SF:services/web/src/|' coverage/lcov.info
+                        test -s coverage/lcov.info
+                        grep -q '^SF:services/web/src/' coverage/lcov.info
+                    '''
+                }
+
+                dir('services/commerce') {
+                    sh '''
+                        set -eu
+                        npm run test:coverage
+                        sed -i 's|^SF:src/|SF:services/commerce/src/|' coverage/lcov.info
+                        test -s coverage/lcov.info
+                        grep -q '^SF:services/commerce/src/' coverage/lcov.info
                     '''
                 }
             }
