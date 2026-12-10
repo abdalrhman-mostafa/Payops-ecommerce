@@ -12,6 +12,7 @@ pipeline {
         GATEWAY_PUBLIC_URL = 'http://localhost:3010'
         DOCKER_BUILDKIT = '1'
         IMAGE_TAG = "${BUILD_NUMBER}"
+        DOCKERHUB_NAMESPACE = 'abdalrhman1'
         COMPOSE_PROJECT_NAME = "ecommerce-${BUILD_NUMBER}"
         AWS_REGION = 'eu-north-1'
         ECR_REGISTRY = '341147942717.dkr.ecr.eu-north-1.amazonaws.com'
@@ -88,33 +89,40 @@ pipeline {
             }
         }
 
-        stage('Unit tests') {
+        stage('Unit tests and coverage') {
             steps {
                 dir('services/gateway') {
-                    sh 'npm test'
+                    sh '''
+                        set -eu
+                        npm run test:coverage
+
+                        sed -i 's|^SF:src/|SF:services/gateway/src/|' coverage/lcov.info
+
+                        test -s coverage/lcov.info
+                        grep '^SF:services/gateway/src/' coverage/lcov.info
+                    '''
                 }
             }
         }
 
-       
-        // stage('SonarQube Analysis') {
-        //     steps {
-        //         script {
-        //             def scannerHome = tool 'SonarQubeScanner'
-        //             withSonarQubeEnv('SonarQube') {
-        //                 sh "${scannerHome}/bin/sonar-scanner"
-        //             }
-        //         }
-        //     }
-        // }
+        stage('SonarQube Analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarQubeScanner'
+                    withSonarQubeEnv('SonarQube') {
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
 
-        // stage('Quality gate') {
-        //     steps {
-        //         timeout(time: 5, unit: 'MINUTES') {
-        //             waitForQualityGate abortPipeline: true
-        //         }
-        //     }
-        // }
+        stage('Quality gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
 
         stage('Build all the images') {
             steps {
@@ -181,6 +189,36 @@ pipeline {
                         done
 
                         docker logout "$ECR_REGISTRY"
+                    '''
+                }
+            }
+        }
+
+        stage('Push backup images to Docker Hub') {
+            when { branch 'main' }
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        DOCKER_CONFIG="$(mktemp -d)"
+                        export DOCKER_CONFIG
+                        trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        printf '%s' "$DH_TOKEN" | \
+                            docker login --username "$DH_USER" --password-stdin
+
+                        for svc in commerce identity web worker; do
+                            IMAGE="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
+                            docker push "$IMAGE"
+                        done
                     '''
                 }
             }

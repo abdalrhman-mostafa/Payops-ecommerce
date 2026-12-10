@@ -4,11 +4,18 @@
   "private": true,
   "description": "PayOps payment orchestration gateway implementing payops-contract.pdf",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/gateway.test.js"
+    "test": "node --test test/gateway.test.js",
+    "test:coverage": "c8 --reporter=lcov --reporter=text --reports-dir=coverage node --test test/gateway.test.js"  },
+  "dependencies": {
+    "pg": "^8.13.0"
   },
-  "dependencies": { "pg": "^8.13.0" },
-  "devDependencies": { "@electric-sql/pglite": "^0.2.17" }
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17",
+    "c8": "^12.0.0"
+  }
 }
