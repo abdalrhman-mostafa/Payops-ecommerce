@@ -218,6 +218,7 @@ pipeline {
             }
         }
 
+        
         stage('Push backup images to Docker Hub') {
             when { branch 'master' }
             steps {
@@ -240,13 +241,20 @@ pipeline {
                             docker login --username "$DH_USER" --password-stdin
 
                         for svc in commerce identity web worker; do
-                            IMAGE="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
-                            docker push "$IMAGE"
+                            SOURCE="${COMPOSE_PROJECT_NAME}-${svc}:latest"
+                            TARGET="${DOCKERHUB_NAMESPACE}/ecommerce-${svc}:${IMAGE_TAG}"
+
+                            echo "Tagging $SOURCE as $TARGET"
+                            docker tag "$SOURCE" "$TARGET"
+
+                            echo "Pushing $TARGET"
+                            docker push "$TARGET"
                         done
                     '''
                 }
             }
         }
+
 
         stage('Open GitOps deployment PR') {
             when { branch 'master' }
