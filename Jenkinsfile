@@ -219,7 +219,7 @@ pipeline {
         }
 
         stage('Push backup images to Docker Hub') {
-            when { branch 'main' }
+            when { branch 'master' }
             steps {
                 withCredentials([
                     usernamePassword(
